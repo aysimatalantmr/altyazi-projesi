@@ -1,9 +1,11 @@
 import asyncio
+from unittest.mock import patch
 
 import numpy as np
 from django.test import SimpleTestCase, override_settings
 from django.conf import settings
 
+from . import warmup
 from .pipeline import LivePipeline
 from .segmenter import FRAME, SpeechSegmenter
 from .transcriber import build_prompt, is_hallucination
@@ -148,6 +150,30 @@ class PipelineTests(SimpleTestCase):
         final_prompts = [c[2] for c in fake.calls if c[1]]
         self.assertTrue(final_prompts[1].endswith(finals[0][0]))
 
+    def test_partial_of_next_segment_survives_final(self):
+        from .segmenter import Segment
+
+        events = []
+
+        async def on_partial(text):
+            events.append(("gri", text))
+
+        async def on_final(text, start, end):
+            events.append(("kesin", text))
+
+        async def main():
+            p = LivePipeline(domain_name="T", term_names=[], on_partial=on_partial, on_final=on_final,
+                             vad=EnergyVAD(), transcriber=FakeTranscriber(), partial_transcriber=FakeTranscriber())
+            await p.prepare()
+            p._partials = {0: "biten cümle", 1: "süren cümle"}
+            p._queue.put_nowait(Segment(0, tone(3), 0, 3000, "max"))
+            await p._queue.join()
+            await p._run_partial(tone(1), 0)  # kesinleşmiş bölümün geç kalan grisi yok sayılmalı
+            await p.close()
+
+        asyncio.run(main())
+        self.assertEqual(events, [("kesin", "kesin 3.0"), ("gri", "süren cümle")])
+
     def test_backlog_is_batched_into_one_call(self):
         from .segmenter import Segment
 
@@ -181,3 +207,40 @@ class PipelineTests(SimpleTestCase):
         self.assertEqual(len(finals), 1)
         self.assertTrue(any(c[1] is False for c in fake.calls))
         self.assertTrue(all(p.startswith("kısmi") for p in partials if p))
+
+
+class WarmupTests(SimpleTestCase):
+    def test_missing_model_is_never_downloaded(self):
+        asr = {**settings.ASR, "MODEL_SIZE": "tiny", "MODEL_DIR": "olmayan-klasor"}
+        with override_settings(ASR=asr), patch("asr.transcriber.get_transcriber") as load:
+            self.assertFalse(warmup.models_are_local())
+            with self.assertLogs("asr.warmup", "WARNING"):
+                warmup._warm_speech()
+        load.assert_not_called()
+
+    def test_failure_does_not_stop_the_other_step(self):
+        with patch.object(warmup, "_warm_speech", side_effect=RuntimeError, __name__="x"), patch.object(
+            warmup, "_warm_glossary"
+        ) as glossary, self.assertLogs("asr.warmup", "ERROR"):
+            warmup.run()
+        glossary.assert_called_once()
+
+    def test_disabled_during_tests(self):
+        with patch("asr.warmup.threading.Thread") as thread:
+            warmup.start()
+        thread.assert_not_called()
+
+
+class SpeedLimitTests(SimpleTestCase):
+    def test_window_fits_audio_and_stays_in_bounds(self):
+        from asr.transcriber import FULL_WINDOW, MIN_WINDOW, encoder_window
+
+        self.assertEqual(encoder_window(16000 * 3), MIN_WINDOW)
+        self.assertEqual(encoder_window(16000 * 20), 2300)
+        self.assertEqual(encoder_window(16000 * 29), FULL_WINDOW)
+
+    def test_token_limit_leaves_room_for_prompt(self):
+        from asr.transcriber import max_tokens
+
+        self.assertGreaterEqual(max_tokens(16000 * 10), 150)
+        self.assertLessEqual(max_tokens(16000 * 30) + 224, 448)

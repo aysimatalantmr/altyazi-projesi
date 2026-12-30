@@ -19,8 +19,10 @@ from .transcriber import build_prompt, get_partial_transcriber, get_transcriber
 
 logger = logging.getLogger("asr.pipeline")
 
-# Tüm Whisper işleri tek iş parçacığında sırayla yürür (CPU'yu boğmamak için)
+# Kesin metin işleri tek iş parçacığında sırayla yürür (CPU'yu boğmamak için)
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper")
+# Kısmi metin ayrı (hafif) model kullanıyorsa kesin metni beklemesin diye kendi sırası var
+_PARTIAL_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="whisper-kismi")
 # Geride kalındığında tek çağrıda birleştirilecek en fazla ses (Whisper penceresi 30 sn)
 MAX_BATCH_SECONDS = 25.0
 
@@ -62,6 +64,9 @@ class LivePipeline:
         self._worker: asyncio.Task | None = None
         self._partial_task: asyncio.Task | None = None
         self._final_busy = False
+        # Kesinleşmeyi bekleyen bölümlerin gri metinleri: {bölüm no: metin}
+        self._partials: dict[int, str] = {}
+        self._finalized = -1  # kesinleşen son bölümün numarası
         self._last_partial_at = 0.0
         self._partial_cost = 0.0
         self._prev_text = ""
@@ -132,8 +137,13 @@ class LivePipeline:
             return
         if self._partial_task and not self._partial_task.done():
             return
-        if self._final_busy or not self._queue.empty() or not self.segmenter.in_speech:
+        if not self.segmenter.in_speech:
             return
+        if self._shared_model:
+            if self._final_busy or not self._queue.empty():
+                return
+        elif self._queue.qsize() > 1:
+            return  # kesin metin geride kaldı; CPU'yu ona bırak
         now = time.monotonic()
         # Kısmi transkripsiyon CPU'da aralıktan uzun sürüyorsa aralığı kendiliğinden aç
         interval = max(self.cfg["PARTIAL_INTERVAL"], self._partial_cost * 1.5)
@@ -150,15 +160,24 @@ class LivePipeline:
         started = time.monotonic()
         try:
             text = await loop.run_in_executor(
-                _EXECUTOR, self._partial_transcriber.transcribe, audio, self._prompt(), False
+                _EXECUTOR if self._shared_model else _PARTIAL_EXECUTOR, self._partial_transcriber.transcribe, audio, self._prompt(), False
             )
         except Exception:
             logger.exception("Kısmi transkripsiyon hatası")
             return
         self._partial_cost = time.monotonic() - started
         # Bu arada bölüm kesinleştiyse eski kısmi metni gösterme
-        if text and not self.closed and seg_index == self.segmenter.segment_index and self.segmenter.in_speech:
-            await self.on_partial(text)
+        if text and not self.closed and seg_index > self._finalized:
+            self._partials[seg_index] = text
+            await self._send_partials()
+
+    @property
+    def _shared_model(self) -> bool:
+        return self._partial_transcriber is self._transcriber
+
+    async def _send_partials(self):
+        """Kesinleşmeyi bekleyen bölümler + konuşulmakta olan bölüm, tek gri satırda."""
+        await self.on_partial(" ".join(self._partials[i] for i in sorted(self._partials)))
 
     def _take_batch(self, first: Segment) -> tuple[list[Segment], bool]:
         """Kuyrukta bekleyen bölümleri (toplam ≤ MAX_BATCH_SECONDS) ilkine ekler.
@@ -202,13 +221,16 @@ class LivePipeline:
                     time.monotonic() - started,
                     text[:80],
                 )
+                self._finalized = max(self._finalized, batch[-1].index)
+                self._partials = {i: t for i, t in self._partials.items() if i > self._finalized}
                 if text:
                     self._prev_text = text
                     await self.on_final(
                         text, batch[0].start_ms + self.time_offset_ms, batch[-1].end_ms + self.time_offset_ms
                     )
-                else:
-                    await self.on_partial("")
+                # İstemci kesin satırda gri metni siler; süren cümlenin grisini geri koy
+                if self._partials or not text:
+                    await self._send_partials()
             except Exception:
                 logger.exception("Kesin transkripsiyon hatası")
             finally:

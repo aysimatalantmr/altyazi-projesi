@@ -3,6 +3,7 @@
 Ortama bağlı değerler proje kökündeki .env dosyasından okunur (bkz. .env.example).
 """
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -112,6 +113,10 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "altyazi.storage.VersionedStaticFilesStorage"},
+}
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
@@ -127,25 +132,30 @@ ASR = {
     "MODEL_SIZE": os.getenv("ASR_MODEL_SIZE", "small"),
     "DEVICE": os.getenv("ASR_DEVICE", "cpu"),  # cpu / cuda / auto
     "COMPUTE_TYPE": os.getenv("ASR_COMPUTE_TYPE", "int8"),  # int8 / float16 / int8_float16 ...
-    "CPU_THREADS": env_int("ASR_CPU_THREADS", 0),  # 0 = otomatik
+    "CPU_THREADS": env_int("ASR_CPU_THREADS", 0),  # 0 = otomatik (en çok 8)
     "MODEL_DIR": os.getenv("ASR_MODEL_DIR", "") or None,  # boşsa Hugging Face önbelleği
     "LANGUAGE": "tr",
-    "BEAM_SIZE": env_int("ASR_BEAM_SIZE", 5),
+    # Modelleri sunucu açılırken hazırla (testlerde kapalı); yalnızca yerelde bulunanları yükler
+    "WARMUP": env_bool("ASR_WARMUP", True) and "test" not in sys.argv,
+    "BEAM_SIZE": env_int("ASR_BEAM_SIZE", 2),
+    # Kısa bölümlerde 30 sn yerine sesin boyuna uygun pencere işle (CPU'da ~2 kat hızlı)
+    "SHORT_WINDOW": env_bool("ASR_SHORT_WINDOW", True),
     # Kısmi (gri) transkripsiyon
     "PARTIALS": env_bool("ASR_PARTIALS", True),
-    "PARTIAL_INTERVAL": env_float("ASR_PARTIAL_INTERVAL", 1.2),  # saniye
+    "PARTIAL_INTERVAL": env_float("ASR_PARTIAL_INTERVAL", 0.6),  # saniye
     # Kısmi metin için daha hafif model (ör. base); boşsa ana model kullanılır.
     # CPU'da kesin metni (beyaz) geciktirmemek için önerilir.
     "PARTIAL_MODEL_SIZE": os.getenv("ASR_PARTIAL_MODEL_SIZE", "").strip(),
+    "PARTIAL_CPU_THREADS": env_int("ASR_PARTIAL_CPU_THREADS", 4),
     # Bölümleme / VAD
-    "MAX_SEGMENT_SECONDS": env_float("ASR_MAX_SEGMENT_SECONDS", 10.0),
-    "MIN_SILENCE_MS": env_int("ASR_MIN_SILENCE_MS", 600),
+    "MAX_SEGMENT_SECONDS": env_float("ASR_MAX_SEGMENT_SECONDS", 6.0),
+    "MIN_SILENCE_MS": env_int("ASR_MIN_SILENCE_MS", 400),
     "MIN_SPEECH_MS": env_int("ASR_MIN_SPEECH_MS", 250),
     "SPEECH_PAD_MS": env_int("ASR_SPEECH_PAD_MS", 200),
     "VAD_THRESHOLD": env_float("ASR_VAD_THRESHOLD", 0.5),
     "VAD_MODEL_PATH": os.getenv("ASR_VAD_MODEL_PATH", "") or None,  # boşsa otomatik bulunur
-    # initial_prompt için en fazla karakter (Whisper ~224 token sınırı)
-    "PROMPT_MAX_CHARS": env_int("ASR_PROMPT_MAX_CHARS", 600),
+    # initial_prompt için en fazla karakter. Uzun liste CPU'da çözmeyi yavaşlatır (600 yerine 300: ~%28 hızlı, ölçüldü)
+    "PROMPT_MAX_CHARS": env_int("ASR_PROMPT_MAX_CHARS", 300),
     # Önceki cümleyi de isteme ekle. Varsayılan kapalı: Whisper, istemdeki cümleye benzeyen
     # yeni bir cümleyi "zaten yazılmış" sayıp atlayabiliyor (testlerde gözlendi).
     "PROMPT_PREVIOUS": env_bool("ASR_PROMPT_PREVIOUS", False),
