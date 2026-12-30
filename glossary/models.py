@@ -65,10 +65,18 @@ class Term(models.Model):
 
         return video_embed(self.sign_video_url)
 
+    def foreign_name(self) -> str:
+        """Kart başlığında parantez içinde gösterilecek ad: "yığın (stack)"."""
+        for name in self.all_names()[1:]:
+            if name.isascii():  # Türkçe harfli takma adlar İngilizce karşılık değildir
+                return name
+        return ""
+
     def to_card(self) -> dict:
         return {
             "id": self.pk,
             "term": self.term,
+            "foreign": self.foreign_name(),
             "definition": self.simple_definition,
             "image": self.image.url if self.image else None,
             "video": self.sign_video_embed(),

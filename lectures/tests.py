@@ -1,10 +1,12 @@
 from asgiref.sync import sync_to_async
 from channels.routing import URLRouter
-from channels.testing import WebsocketCommunicator
+from channels.testing import HttpCommunicator, WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
+from django.templatetags.static import static
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from django.urls import resolve, reverse
+from django.views.static import serve
 
 from glossary.models import Domain
 
@@ -85,11 +87,40 @@ class LectureViewTests(TestCase):
         self.assertEqual([t["term"] for t in history["terms"]], ["algoritma", "yığın"])
         self.assertEqual(len(history["segments"]), 1)
 
+    def test_spoken_english_is_saved_with_correct_spelling(self):
+        session, _ = make_session()
+        event = services.save_final_segment(session.pk, session.domain_id, "Boş bir stekin üstüne ekle.", 0, 1)
+        self.assertEqual(event["segment"]["text"], "Boş bir stack'in üstüne ekle.")
+        start, end, _ = event["segment"]["spans"][0]
+        self.assertEqual(event["segment"]["text"][start:end], "stack'in")
+
     def test_time_offset_continues(self):
         session, _ = make_session()
         self.assertEqual(services.next_time_offset(session.pk), 0)
         services.save_final_segment(session.pk, session.domain_id, "deneme", 0, 4000)
         self.assertEqual(services.next_time_offset(session.pk), 5000)
+
+
+class AssetServingTests(SimpleTestCase):
+    """Daphne ile (runserver olmadan, DEBUG=False) sayfanın dosyaları sunulmalı."""
+
+    async def test_static_files_served_by_asgi_app(self):
+        from altyazi.asgi import application
+
+        for path in ("/static/css/app.css", "/static/js/student.js"):
+            # get_response() akışlı yanıtın gövdesiz son paketinde hata verdiğinden olayları elle okuyoruz
+            comm = HttpCommunicator(application, "GET", path)
+            await comm.send_input({"type": "http.request", "body": b""})
+            self.assertEqual((await comm.receive_output(5))["status"], 200, path)
+            self.assertTrue((await comm.receive_output(5))["body"], path)
+            await comm.wait()
+
+    def test_static_urls_change_with_file(self):
+        self.assertRegex(static("js/speaker.js"), r"^/static/js/speaker\.js\?v=\d+$")
+        self.assertEqual(static("yok.js"), "/static/yok.js")
+
+    def test_media_route_exists_without_debug(self):
+        self.assertIs(resolve("/media/terms/ornek.png").func, serve)
 
 
 class WebSocketTests(TransactionTestCase):

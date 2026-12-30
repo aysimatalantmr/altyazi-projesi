@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.db.models import Max
 
-from glossary.matcher import match_domain_terms
+from glossary.matcher import correct_spelling, match_domain_terms
 from glossary.models import Term
 
 from .models import LectureSession, TranscriptSegment, normalize_room_code
@@ -32,7 +32,7 @@ def get_session_context(room_code: str) -> SessionContext | None:
     if session is None:
         return None
     term_names = list(
-        Term.objects.filter(domain_id=session.domain_id, is_active=True).order_by("term").values_list("term", flat=True)
+        Term.objects.filter(domain_id=session.domain_id, is_active=True).order_by("pk").values_list("term", flat=True)
     )
     return SessionContext(
         id=session.pk,
@@ -65,8 +65,9 @@ def set_status(session_id: int, live: bool) -> str:
 def save_final_segment(session_id: int, domain_id: int, text: str, start_ms: int, end_ms: int) -> dict:
     """Kesin metni kaydeder, terimleri eşler; yayınlanacak olayı döndürür."""
     match = match_domain_terms(text, domain_id)
+    text, spans = correct_spelling(text, match)  # "stek" -> "stack"
     segment = TranscriptSegment.objects.create(
-        session_id=session_id, text=text, start_ms=start_ms, end_ms=end_ms, term_spans=match.spans
+        session_id=session_id, text=text, start_ms=start_ms, end_ms=end_ms, term_spans=spans
     )
     terms = []
     if match.term_ids:
