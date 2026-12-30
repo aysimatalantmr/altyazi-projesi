@@ -5,7 +5,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const statusEl = document.getElementById("baglanti-durumu");
   const sessionStatusEl = document.getElementById("oturum-durumu");
 
-  const cards = new Altyazi.TermCards(document.getElementById("kart-listesi"), document.getElementById("kart-bos"));
+  const cards = new Altyazi.TermCards(
+    document.getElementById("kart-listesi"),
+    document.getElementById("kart-bos"),
+    document.getElementById("kart-sayisi")
+  );
   const view = new Altyazi.CaptionView(document.getElementById("altyazi"), {
     onTermClick: (id) => {
       if (document.documentElement.classList.contains("hide-cards")) {
@@ -23,13 +27,33 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const SESSION_TEXT = { waiting: "Ders henüz başlamadı", live: "Canlı", ended: "Ders sona erdi" };
 
+  const EMPTY_TEXT = {
+    waiting: "Ders başladığında altyazı burada görünecek.",
+    live: "Ders yayında. Konuşma başlayınca altyazı burada görünecek.",
+    ended: "Bu derste kaydedilmiş altyazı yok.",
+  };
+  const emptyEl = document.getElementById("altyazi-bos");
+
   function setSessionStatus(s) {
+    emptyEl.textContent = EMPTY_TEXT[s] || EMPTY_TEXT.waiting;
     sessionStatusEl.textContent = SESSION_TEXT[s] || s;
     sessionStatusEl.dataset.status = s;
   }
 
   function addTerms(terms, highlight) {
     (terms || []).forEach((t) => cards.add(t, { highlight }));
+  }
+
+  const btnFull = document.getElementById("btn-tam-ekran");
+  if (document.fullscreenEnabled) {
+    btnFull.hidden = false;
+    btnFull.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => {});
+    });
+    document.addEventListener("fullscreenchange", () =>
+      btnFull.setAttribute("aria-pressed", String(!!document.fullscreenElement))
+    );
   }
 
   new Altyazi.LiveSocket("/ws/ogrenci/" + code + "/", {

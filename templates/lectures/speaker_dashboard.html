@@ -2,9 +2,9 @@
 {% block title %}Oturumlarım — Akademik Altyazı{% endblock %}
 {% block content %}
 <h1>Oturumlarım</h1>
-<div class="two-col">
-  <section class="panel">
-    <h2>Yeni oturum</h2>
+<div class="dash">
+  <section class="panel" aria-labelledby="yeni-baslik">
+    <h2 id="yeni-baslik">Yeni oturum</h2>
     <form method="post" class="stack-form">
       {% csrf_token %}
       {% for field in form %}
@@ -20,25 +20,28 @@
     </form>
   </section>
 
-  <section class="panel">
-    <h2>Geçmiş oturumlar</h2>
+  <section aria-labelledby="gecmis-baslik">
+    <h2 id="gecmis-baslik">Tüm oturumlar</h2>
     {% if sessions %}
-      <table class="table">
-        <thead><tr><th>Başlık</th><th>Kod</th><th>Durum</th><th>Tarih</th><th></th></tr></thead>
-        <tbody>
+      <ul class="sessions">
         {% for s in sessions %}
-          <tr>
-            <td><a href="{% url 'lectures:speaker_room' s.room_code %}">{{ s.title }}</a><br><small>{{ s.domain.name }}</small></td>
-            <td><code>{{ s.room_code }}</code></td>
-            <td><span class="pill" data-status="{{ s.status }}">{{ s.get_status_display }}</span></td>
-            <td>{{ s.created_at|date:"d.m.Y H:i" }}</td>
-            <td><a href="{% url 'lectures:transcript_txt' s.room_code %}">TXT</a></td>
-          </tr>
+          <li class="session">
+            <div class="session-main">
+              <a href="{% url 'lectures:speaker_room' s.room_code %}">{{ s.title }}</a>
+              <p>{{ s.domain.name }}, {{ s.created_at|date:"j F Y H:i" }}</p>
+            </div>
+            <span class="session-code">{{ s.room_code }}</span>
+            <span class="pill" data-status="{{ s.status }}">{{ s.get_status_display }}</span>
+            <a class="btn btn-icon" href="{% url 'lectures:transcript_txt' s.room_code %}" download
+               aria-label="{{ s.title }} transkriptini indir" title="Transkripti indir (TXT)">
+              <svg class="icon" aria-hidden="true"><use href="#i-indir"/></svg>
+            </a>
+          </li>
         {% endfor %}
-        </tbody>
-      </table>
+      </ul>
     {% else %}
-      <p>Henüz oturum yok.</p>
+      <p class="empty">Henüz oturumunuz yok. Ders başlığını yazıp ilk oturumunuzu oluşturun;
+        öğrencilerle paylaşacağınız oda kodu hemen hazır olur.</p>
     {% endif %}
   </section>
 </div>

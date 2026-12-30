@@ -3,29 +3,43 @@
 {% block title %}{{ session.title }} — Canlı altyazı{% endblock %}
 {% block body_class %}live-page{% endblock %}
 {% block main_class %}live{% endblock %}
+{% block guest_nav %}{% endblock %}
 {% block content %}
 <div id="ogrenci" class="live-layout" data-room-code="{{ session.room_code }}">
   <div class="live-head">
     <div>
       <h1 class="live-title">{{ session.title }}</h1>
-      <p class="live-meta">
-        {{ session.domain.name }} · Oda <strong>{{ session.room_code }}</strong> ·
+      <p class="status-row">
         <span id="oturum-durumu" class="pill" data-status="{{ session.status }}">{{ session.get_status_display }}</span>
+        <span>Oda <strong>{{ session.room_code }}</strong></span>
         <span id="baglanti-durumu" class="conn" role="status">Bağlanıyor…</span>
       </p>
     </div>
-    <a class="btn" href="{% url 'lectures:transcript_txt' session.room_code %}" download>Transkripti indir (TXT)</a>
+    <div class="toolbar" role="group" aria-label="Altyazı araçları">
+      <button type="button" class="btn" data-ayar-boyut="-4" aria-label="Yazıyı küçült">A−</button>
+      <button type="button" class="btn" data-ayar-boyut="4" aria-label="Yazıyı büyüt">A+</button>
+      <button type="button" class="btn btn-icon" id="btn-tam-ekran" aria-pressed="false" aria-label="Tam ekran" title="Tam ekran" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-tam"/></svg>
+      </button>
+      <a class="btn" href="{% url 'lectures:transcript_txt' session.room_code %}" download aria-label="Transkripti indir (TXT)">
+        <svg class="icon" aria-hidden="true"><use href="#i-indir"/></svg> Metin
+      </a>
+    </div>
   </div>
 
   <section id="altyazi" class="captions" aria-label="Canlı altyazı">
-    <div class="caption-scroll">
+    <div class="caption-scroll" tabindex="0" role="group" aria-label="Altyazı metni">
       <div class="caption-final" aria-live="polite" aria-relevant="additions"></div>
       <p class="caption-partial" aria-hidden="true"></p>
+      <p class="caption-empty" id="altyazi-bos">Ders başladığında altyazı burada görünecek.</p>
     </div>
+    <button type="button" class="btn btn-primary caption-jump" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-asagi"/></svg> Canlıya dön
+    </button>
   </section>
 
   <aside class="cards" aria-label="Tespit edilen terimler">
-    <h2 class="cards-title">Terimler</h2>
+    <h2 class="cards-title">Terimler <span id="kart-sayisi"></span></h2>
     <p id="kart-bos" class="cards-empty">Derste bir terim geçtiğinde açıklaması burada görünecek.</p>
     <div id="kart-listesi" class="cards-list"></div>
   </aside>

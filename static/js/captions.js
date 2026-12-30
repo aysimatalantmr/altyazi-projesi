@@ -79,8 +79,25 @@
       this.scroller = container.querySelector(".caption-scroll") || container;
       this.scroller.addEventListener("scroll", () => {
         const el = this.scroller;
-        this.autoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        this.setAutoScroll(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
       });
+      this.jump = container.querySelector(".caption-jump");
+      if (this.jump) {
+        this.jump.addEventListener("click", () => {
+          this.scroller.focus({ preventScroll: true });
+          this.setAutoScroll(true);
+          this.scroll();
+        });
+      }
+      // Yazı boyutu ya da pencere değişince son satır görünür kalsın
+      const ro = new ResizeObserver(() => this.scroll());
+      ro.observe(this.scroller);
+      ro.observe(this.list);
+    }
+
+    setAutoScroll(on) {
+      this.autoScroll = on;
+      if (this.jump) this.jump.hidden = on;
     }
 
     clear() {
@@ -136,10 +153,11 @@
 
   /** Tespit edilen terimlerin kartları (en yeni üstte). */
   class TermCards {
-    constructor(list, emptyEl) {
+    constructor(list, emptyEl, countEl) {
       this.list = list;
       this.cards = new Map();
       this.empty = emptyEl;
+      this.count = countEl;
     }
 
     add(term, { highlight = true } = {}) {
@@ -148,6 +166,7 @@
         card = this.build(term);
         this.cards.set(term.id, card);
         if (this.empty) this.empty.hidden = true;
+        if (this.count) this.count.textContent = this.cards.size;
       }
       this.list.prepend(card);
       if (highlight) {
@@ -161,7 +180,7 @@
     focus(termId) {
       const card = this.cards.get(Number(termId));
       if (!card) return;
-      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       card.focus({ preventScroll: true });
     }
 
@@ -173,6 +192,12 @@
 
       const h = document.createElement("h3");
       h.textContent = term.term;
+      if (term.foreign) {
+        const en = document.createElement("span");
+        en.className = "term-foreign";
+        en.textContent = " (" + term.foreign + ")";
+        h.appendChild(en);
+      }
       card.appendChild(h);
 
       const p = document.createElement("p");
@@ -184,7 +209,6 @@
         const img = document.createElement("img");
         img.src = term.image;
         img.alt = term.term + " için açıklayıcı görsel";
-        img.loading = "lazy";
         card.appendChild(img);
       }
 

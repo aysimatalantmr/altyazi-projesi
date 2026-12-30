@@ -2,25 +2,37 @@
 {% block title %}Derse katıl — Akademik Altyazı{% endblock %}
 {% block content %}
 <section class="hero">
-  <h1>Derse katıl</h1>
-  <p class="lead">Öğretim üyesinin paylaştığı <strong>oda kodunu</strong> girin. Ders anlatımı canlı altyazıya dönüşür;
-    geçen akademik terimlerin sade açıklamaları yanda kart olarak görünür.</p>
+  <div>
+    <h1>Dersi canlı altyazıyla izleyin</h1>
+    <p class="lead">Öğretim üyesinin paylaştığı oda kodunu girin. Anlatılanlar anında yazıya dökülür,
+      geçen akademik terimler sade bir dille açıklanır.</p>
 
-  <form method="get" class="join-form" novalidate>
-    <label for="{{ form.room_code.id_for_label }}">{{ form.room_code.label }}</label>
-    <div class="join-row">
-      {{ form.room_code }}
-      <button type="submit" class="btn btn-primary btn-lg">Katıl</button>
+    <form method="get" class="join-form" novalidate>
+      <label for="{{ form.room_code.id_for_label }}">{{ form.room_code.label }}</label>
+      <div class="join-row">
+        {{ form.room_code }}
+        <button type="submit" class="btn btn-primary btn-lg">Katıl</button>
+      </div>
+      {% if form.room_code.errors %}
+        <p class="form-error" role="alert">{{ form.room_code.errors.0 }}</p>
+      {% endif %}
+    </form>
+  </div>
+
+  <figure class="demo">
+    <figcaption>Örnek ders ekranı</figcaption>
+    <p class="demo-line">Yeni gelen eleman <mark>yığın</mark> yapısının en üstüne eklenir.</p>
+    <p class="demo-line is-partial">Çıkarırken de önce en üstteki…</p>
+    <div class="demo-card">
+      <strong>yığın</strong>
+      <p>Son konulan elemanın ilk çıktığı veri yapısı. Üst üste dizilmiş tabaklar gibi.</p>
     </div>
-    {% if form.room_code.errors %}
-      <p class="form-error" role="alert">{{ form.room_code.errors.0 }}</p>
-    {% endif %}
-  </form>
+  </figure>
 </section>
 
 <section class="features" aria-label="Özellikler">
-  <div class="feature"><h2>Büyük, yüksek kontrastlı altyazı</h2><p>Yazı boyutunu ve temayı “Görünüm” menüsünden ayarlayın.</p></div>
-  <div class="feature"><h2>Terim kartları</h2><p>Tanım, görsel ve varsa Türk İşaret Dili videosu.</p></div>
-  <div class="feature"><h2>Transkripti indirin</h2><p>Ders sonunda tüm metni TXT olarak kaydedin.</p></div>
+  <div class="feature"><h2>Size göre ayarlanır</h2><p>Yazı boyutunu, temayı ve satır aralığını “Görünüm” menüsünden değiştirin.</p></div>
+  <div class="feature"><h2>Terimler açıklanır</h2><p>Her terim için tanım, varsa görsel ve Türk İşaret Dili videosu.</p></div>
+  <div class="feature"><h2>Ders sizde kalır</h2><p>Tüm metni ve geçen terimleri TXT dosyası olarak indirin.</p></div>
 </section>
 {% endblock %}

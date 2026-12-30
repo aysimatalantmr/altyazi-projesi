@@ -19,6 +19,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let audio = null; // { ctx, stream, node, source }
   let sentChunks = 0;
+  const recordEl = document.getElementById("kayit-durumu");
+  const timeEl = document.getElementById("sure");
+  let startedAt = 0;
+  let timer = null;
 
   function showError(msg) {
     errorEl.textContent = msg || "";
@@ -31,10 +35,24 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function setRecordingUi(recording) {
-    btnStart.disabled = recording;
-    btnStop.disabled = !recording;
+    const [show, hide] = recording ? [btnStop, btnStart] : [btnStart, btnStop];
+    const hadFocus = document.activeElement === hide;
+    show.hidden = false;
+    hide.hidden = true;
+    if (hadFocus) show.focus();
     root.classList.toggle("kayitta", recording);
-    if (!recording) meter.value = 0;
+    recordEl.textContent = recording ? "Mikrofon açık" : "Mikrofon kapalı";
+    micSelect.disabled = recording;
+    clearInterval(timer);
+    if (recording) {
+      startedAt = Date.now();
+      const tick = () => (timeEl.textContent = "Süre " + Altyazi.fmtTime(Date.now() - startedAt));
+      tick();
+      timer = setInterval(tick, 1000);
+    } else {
+      meter.value = 0;
+      timeEl.textContent = "Hazır olduğunuzda başlatın.";
+    }
   }
 
   const socket = new Altyazi.LiveSocket("/ws/konusmaci/" + code + "/", {
@@ -89,6 +107,7 @@ document.addEventListener("DOMContentLoaded", () => {
       micSelect.appendChild(opt);
     });
     if (current) micSelect.value = current;
+    if (micSelect.selectedIndex < 0) micSelect.selectedIndex = 0; // seçili mikrofon çıkarılmış
   }
 
   async function start() {
@@ -105,8 +124,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const constraints = {
         audio: {
           channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
+          // Görüntülü görüşme için yapılmış süzgeçler; ses tanıma ham sesle çalışsın
+          echoCancellation: false,
+          noiseSuppression: false,
           autoGainControl: true,
         },
       };
@@ -170,13 +190,20 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("btn-kopyala")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget; // await sonrasında e.currentTarget boşalır
+    const label = btn.querySelector("span");
     try {
-      await navigator.clipboard.writeText(e.currentTarget.dataset.copy);
-      e.currentTarget.textContent = "Kopyalandı ✓";
+      await navigator.clipboard.writeText(btn.dataset.copy);
+      label.textContent = "Kopyalandı";
     } catch (err) {
-      /* pano erişimi yok */
+      label.textContent = "Kopyalanamadı"; // pano yalnızca HTTPS/localhost'ta açık
     }
+    setTimeout(() => (label.textContent = "Bağlantıyı kopyala"), 2500);
   });
+
+  document.getElementById("btn-kod-buyut").addEventListener("click", () =>
+    document.getElementById("kod-penceresi").showModal()
+  );
 
   listMicrophones();
   setRecordingUi(false);

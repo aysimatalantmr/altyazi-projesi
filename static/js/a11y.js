@@ -2,7 +2,9 @@
  * Tercihler yalnızca bu tarayıcıda (localStorage) saklanır. */
 (function () {
   const KEY = "altyazi-ayarlar";
-  const DEFAULTS = { size: 40, theme: "koyu", spacing: 1.4, partials: true, cards: true, font: "sistem" };
+  // Telefonda 40 px satıra 2-3 kelime sığdırır; dar ekranda daha küçük başla
+  const DEFAULT_SIZE = window.matchMedia("(max-width: 600px)").matches ? 28 : 40;
+  const DEFAULTS = { size: DEFAULT_SIZE, theme: "koyu", spacing: 1.4, partials: true, cards: true, font: "sistem" };
   const THEMES = ["koyu", "sari", "acik"];
   const root = document.documentElement;
 
@@ -65,8 +67,9 @@
       const el = document.getElementById(id);
       if (el) el.addEventListener(ev, fn);
     };
-    on("ayar-kucult", "click", () => set({ size: state.size - 4 }));
-    on("ayar-buyut", "click", () => set({ size: state.size + 4 }));
+    document.querySelectorAll("[data-ayar-boyut]").forEach((btn) =>
+      btn.addEventListener("click", () => set({ size: state.size + Number(btn.dataset.ayarBoyut) }))
+    );
     on("ayar-aralik", "input", (e) => set({ spacing: Number(e.target.value) }));
     on("ayar-kismi", "change", (e) => set({ partials: e.target.checked }));
     on("ayar-kartlar", "change", (e) => set({ cards: e.target.checked }));
@@ -75,6 +78,23 @@
     document.querySelectorAll("[data-ayar-tema]").forEach((btn) =>
       btn.addEventListener("click", () => set({ theme: btn.dataset.ayarTema }))
     );
+
+    // Görünüm paneli: düğme, Kapat ya da Esc ile kapanır
+    const panel = document.getElementById("ayarlar-paneli");
+    const opener = document.getElementById("ayar-ac");
+    function togglePanel(open, returnFocus) {
+      panel.hidden = !open;
+      opener.setAttribute("aria-expanded", String(open));
+      if (open) panel.focus();
+      else if (returnFocus) opener.focus();
+    }
+    if (panel && opener) {
+      opener.addEventListener("click", () => togglePanel(panel.hidden, true));
+      on("ayar-kapat", "click", () => togglePanel(false, true));
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !panel.hidden) togglePanel(false, true);
+      });
+    }
 
     // Klavye kısayolları: Ctrl/Alt değil, yalnızca + ve - (form alanı dışında)
     document.addEventListener("keydown", (e) => {
