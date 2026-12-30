@@ -17,8 +17,8 @@ getUserMedia ─► AudioWorklet                 SpeakerConsumer
 Tarayıcı (öğrenci)  ◄── WebSocket (grup) ──────┘  partial (gri) / final (beyaz) + terim kartları
 ```
 
-- **Kısmi metin (gri):** konuşma sürerken ~1,2 sn'de bir hızlı (beam=1) çözümleme; isteğe bağlı daha hafif bir modelle (`ASR_PARTIAL_MODEL_SIZE=base`).
-- **Kesin metin (beyaz):** ≥600 ms sessizlikte ya da en geç 10 sn'de bölüm kapanır, beam=5 ile çözülür,
+- **Kısmi metin (gri):** konuşma sürerken ~0,6 sn'de bir hızlı (beam=1) çözümleme; isteğe bağlı daha hafif bir modelle (`ASR_PARTIAL_MODEL_SIZE=base`).
+- **Kesin metin (beyaz):** ≥600 ms sessizlikte ya da en geç 8 sn'de bölüm kapanır, beam=2 ile çözülür,
   terimler eşlenir, kaydedilir ve tüm öğrencilere gönderilir. Uzun konuşmada kesme noktası son 2 sn'deki en sessiz andan seçilir.
 - **Geride kalmama:** CPU yetişemezse kuyrukta bekleyen bölümler tek Whisper çağrısında birleştirilir (≤25 sn);
   Whisper'ın çağrı maliyeti neredeyse sabit olduğundan gecikme birikmez.
@@ -47,7 +47,9 @@ pip install -r requirements.txt
 
 copy .env.example .env             # sonra DJANGO_SECRET_KEY'i değiştirin
 python manage.py migrate
-python manage.py loaddata bilgisayar_muhendisligi   # örnek sözlük (32 terim)
+python manage.py loaddata bilgisayar_muhendisligi   # temel sözlük (32 terim)
+python manage.py sozluk_yukle                      # ek terimler + Yazılım Mühendisliği alanı
+python manage.py gorsel_yukle                      # terim şemaları
 python manage.py createsuperuser                   # konuşmacı/yönetici hesabı
 python manage.py asr_hazirla                       # modelleri önceden indir (önerilir)
 ```
@@ -74,8 +76,8 @@ Alternatif: `daphne -b 0.0.0.0 -p 8000 altyazi.asgi:application`
 ### Ders akışı
 
 1. Konuşmacı giriş yapar → **Oturumlarım** → başlık ve alan seçip oturum oluşturur.
-2. Ekrandaki **oda kodunu** (ör. `K7M2QX`) öğrencilerle paylaşır.
-3. **● Başlat** → tarayıcı mikrofon izni ister → altyazı akmaya başlar. **■ Durdur** oturumu bitirir
+2. Ekrandaki **oda kodunu** (ör. `K7M2QX`) öğrencilerle paylaşır; **Kodu büyüt** kodu projeksiyon için tam ekran gösterir.
+3. **Başlat** → tarayıcı mikrofon izni ister → altyazı akmaya başlar. **Durdur** oturumu bitirir
    (tekrar Başlat ile devam edilebilir; zaman damgaları kaldığı yerden sürer).
 4. Öğrenciler ana sayfada kodu girer. Sonradan katılan öğrenci o ana kadarki metni ve terimleri de görür.
 
@@ -108,12 +110,15 @@ altyazıyı ve kartları canlı görürsünüz. Seçenekler:
 |---|---|---|
 | `ASR_MODEL_SIZE` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo` … |
 | `ASR_DEVICE` / `ASR_COMPUTE_TYPE` | `cpu` / `int8` | GPU için `cuda` / `float16` |
+| `ASR_WARMUP` | `true` | Modeller sunucu açılırken arka planda yüklenir; ilk cümle gecikmez. Eksik modeli indirmez |
+| `ASR_BEAM_SIZE` | `2` | Arama genişliği. `5` biraz daha doğru, daha yavaş |
+| `ASR_SHORT_WINDOW` | `true` | Kısa bölümde 30 sn yerine sesin boyuna uygun pencere işlenir (en az 15 sn) |
 | `ASR_PARTIALS` | `true` | Kısmi (gri) altyazıyı aç/kapat. Zayıf CPU'da `false` |
-| `ASR_PARTIAL_INTERVAL` | `1.2` | Kısmi çözümleme aralığı (sn). CPU yetişemezse otomatik uzar |
+| `ASR_PARTIAL_INTERVAL` | `0.6` | Kısmi çözümleme aralığı (sn). CPU yetişemezse otomatik uzar |
 | `ASR_PARTIAL_MODEL_SIZE` | `base` (.env.example) | Kısmi metin modeli; boşsa ana model. CPU'da kesin metni geciktirmemek için önerilir |
 | `ASR_PROMPT_PREVIOUS` | `false` | Önceki cümleyi de isteme ekle. Kapalı: Whisper istemdeki cümleye benzeyen yeni cümleyi atlayabiliyor |
-| `ASR_MAX_SEGMENT_SECONDS` | `10` | Bir bölümün en uzun süresi |
-| `ASR_MIN_SILENCE_MS` | `600` | Cümleyi bitirmek için gereken sessizlik |
+| `ASR_MAX_SEGMENT_SECONDS` | `6` | Bir bölümün en uzun süresi. Kısaltmak beyaz metni hızlandırır, cümle ortasında kesip hatayı artırır |
+| `ASR_MIN_SILENCE_MS` | `400` | Cümleyi bitirmek için gereken sessizlik |
 | `ASR_VAD_THRESHOLD` | `0.5` | Silero VAD konuşma eşiği (gürültülü salonda 0.6) |
 | `ASR_VAD_MODEL_PATH` | boş | Boşsa faster-whisper içindeki Silero modeli; arayüzü uymazsa resmi model `models/` altına indirilir |
 | `ASR_MODEL_DIR` | boş | Whisper modelinin indirileceği klasör (boşsa Hugging Face önbelleği) |
@@ -122,9 +127,9 @@ altyazıyı ve kartları canlı görürsünüz. Seçenekler:
 
 Tüm liste: [.env.example](.env.example)
 
-**Performans notu (ölçülen):** Geliştirme dizüstünde (12 mantıksal çekirdek, GPU yok) `small/int8` bir Whisper
-çağrısı bölüm uzunluğundan bağımsız olarak ~4–6 sn, `base` ~1 sn sürdü. Yani beyaz metin, cümle bittikten ~5 sn sonra
-görünür; 31 sn'lik örnek ders 36 sn'de, gerçek zamana yetişerek ve 8/8 cümle doğru yazıya döküldü.
+**Performans notu (ölçülen):** Geliştirme dizüstünde (i5-1235U, GPU yok) `small/int8`, 2-6 sn'lik bölümleri 2-3 sn'de,
+~10 sn'lik bölümleri ~4 sn'de çözüyor; 31 sn'lik örnek ders birikme olmadan 33 sn'de bitti. Önceki ayarla (beam=5, 30 sn pencere)
+bölüm başına ~5 sn sürüyordu. Bilgisayar yüklüyken ya da pildeyken süre uzar; birden çok `runserver` açık bırakmayın.
 Gecikme fazlaysa: `ASR_PARTIALS=false` ya da `ASR_MODEL_SIZE=base` (daha hızlı, daha az doğru).
 GPU varsa (`ASR_DEVICE=cuda`, `ASR_COMPUTE_TYPE=float16`) gecikme 1 sn'nin altına iner ve `medium`/`large-v3` kullanılabilir.
 
@@ -133,20 +138,30 @@ GPU varsa (`ASR_DEVICE=cuda`, `ASR_COMPUTE_TYPE=float16`) gecikme 1 sn'nin altı
 Yönetim panelinde (**/admin/** → Terim Sözlüğü) alan ve terim eklenir:
 
 - **Terim:** yalın hâliyle yazın ("ikili arama ağacı"). Çekimli biçimler otomatik tanınır.
-- **Takma adlar:** JSON liste — `["binary search tree", "BST"]`
+- **Takma adlar:** JSON liste — `["binary search tree", "BST"]` (İngilizcesini yazmanız yeter; "stek", "steck" gibi okunuşlar otomatik türetilir)
 - **Sade tanım:** kısa, günlük dille.
 - **Görsel:** isteğe bağlı (`media/terms/`).
 - **TİD video bağlantısı:** YouTube bağlantısı (gizlilik dostu `youtube-nocookie` ile gömülür) veya doğrudan `.mp4/.webm` adresi.
 
-> Örnek fixture'daki terimlerin görsel ve TİD video alanları **bilerek boş** bırakılmıştır; doğru ve onaylı TİD
-> karşılıklarının uzman/işaret dili tercümanı desteğiyle eklenmesi gerekir.
+`python manage.py sozluk_yukle`, `glossary/sozlukler/*.json` içindeki hazır sözlükleri ekler (Bilgisayar Mühendisliği 124,
+Yazılım Mühendisliği 86 terim). Tekrar çalıştırmak güvenlidir: var olan terimlere dokunmaz. Yeni alan için aynı biçimde bir
+dosya eklemek yeter. Sunucu açıkken çalıştırdıysanız sunucuyu yeniden başlatın. Whisper'a ipucu olarak ilk ~300 karakterlik
+terim verilir; önemli terimleri dosyanın başına yazın.
+
+> Hazır sözlüklerdeki tanımlar taslaktır, derste kullanmadan önce alan uzmanı gözden geçirmelidir. TİD video alanları **bilerek boştur**: resmî
+> Güncel TİD Sözlüğü bu teknik terimleri içermiyor. Doğru karşılıklar bir TİD tercümanı ve işitme engelli öğrencilerle
+> hazırlanmalıdır.
+
+`python manage.py gorsel_yukle`, `glossary/gorseller/` içindeki hazır şemaları görseli boş olan terimlere ekler; kendi
+yüklediğiniz görsellere dokunmaz. Şemaları `glossary/gorseller/ciz.py` çizer.
 
 Kendi sözlüğünüzü dışa aktarmak için: `python manage.py dumpdata glossary --indent 2 > sozluk.json`
 
 ## Erişilebilirlik
 
-- "Görünüm" menüsü: yazı boyutu (A−/A+, klavyede `+`/`-`), 3 tema (siyah-beyaz, siyah-sarı, açık), satır aralığı,
+- "Görünüm" menüsü: yazı boyutu (A−/A+, klavyede `+`/`-`), 3 tema (koyu, siyah-sarı, açık), satır aralığı,
   yazı tipi, kısmi metni ve terim kartlarını gizleme. Tercihler tarayıcıda saklanır.
+- Öğrenci ekranında tam ekran düğmesi; geriye kaydırınca **Canlıya dön** düğmesi çıkar.
 - Altyazıdaki terimler vurgulanır; tıklanınca ilgili kart öne gelir.
 - `aria-live` bölgeleri, klavye ile tam kullanım, görünür odak çerçevesi, `prefers-reduced-motion` desteği, mobil yerleşim.
 
@@ -163,9 +178,11 @@ Kendi sözlüğünüzü dışa aktarmak için: `python manage.py dumpdata glossa
 ```powershell
 pip install channels-redis   # requirements'ta var
 # .env:  REDIS_URL=redis://127.0.0.1:6379/0   DJANGO_DEBUG=false
-python manage.py collectstatic
 daphne -b 0.0.0.0 -p 8000 altyazi.asgi:application
 ```
+
+CSS/JS ve terim görsellerini daphne kendisi sunar; `collectstatic` gerekmez. Yoğun kullanımda `python manage.py collectstatic`
+çalıştırıp `/static/` ve `/media/` yollarını Caddy/nginx'e verin.
 
 Bellek içi kanal katmanı yalnızca **tek süreçte** çalışır. Birden çok Daphne süreci, ayrı bir ASR sunucusu ya da
 `demo_stream --yerel` ile canlı yayın için Redis gerekir. Not: her süreç Whisper modelini kendi belleğine yükler.
@@ -177,7 +194,7 @@ python manage.py test
 ```
 
 Testler Whisper modeline ihtiyaç duymaz (sahte VAD/transkripsiyon kullanılır): terim eşleme (çekimler, tamlamalar,
-yanlış pozitifler), VAD bölümleme (sessizlik, 10 sn sınırı, kesme noktası), ses hattı, görünümler, TXT indirme ve WebSocket tüketicileri.
+yanlış pozitifler), VAD bölümleme (sessizlik, süre sınırı, kesme noktası), ses hattı, görünümler, TXT indirme ve WebSocket tüketicileri.
 
 ## Proje yapısı
 
